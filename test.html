@@ -366,10 +366,14 @@ async function fetchPreview() {
 
   try {
     const apiRound = apiRoundFromOpt || (await jolpicaRoundForRaceName(season, raceNameForApi)) || dbRound;
+    const rosterPromise = loadDriverRoster(season, apiRound).then(roster => {
+      try { applyDriverRoster(roster, { picker: false }); } catch (e) {}
+    }).catch(() => {});
     const [qRes, rRes, sRes] = await Promise.all([
       fetch(`https://api.jolpi.ca/ergast/f1/${season}/${apiRound}/qualifying/`, JOLPICA_FETCH_OPTS),
       fetch(`https://api.jolpi.ca/ergast/f1/${season}/${apiRound}/results/`, JOLPICA_FETCH_OPTS),
-      fetch(`https://api.jolpi.ca/ergast/f1/${season}/${apiRound}/sprint/`, JOLPICA_FETCH_OPTS)
+      fetch(`https://api.jolpi.ca/ergast/f1/${season}/${apiRound}/sprint/`, JOLPICA_FETCH_OPTS),
+      rosterPromise
     ]);
     const qData = await qRes.json(), rData = await rRes.json(), sData = await sRes.json();
     const qRace = qData?.MRData?.RaceTable?.Races?.[0];
@@ -551,6 +555,8 @@ const NIGEBOT_APP_URL = 'https://boxteqist.github.io/nigebot';
 
 function driverSurname(code) {
   if (!code) return '—';
+  const named = typeof driverSurnameForCode === 'function' ? driverSurnameForCode(code) : '';
+  if (named) return named;
   const up = String(code).trim().toUpperCase();
   return DRIVER_CODES[up] || up;
 }
