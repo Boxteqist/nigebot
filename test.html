@@ -578,18 +578,13 @@ function formatQualiLock(iso) {
   }
 }
 
-async function fetchSeasonStandings(season, maxRound) {
+async function fetchSeasonStandings(season, maxRound, preview) {
   const allRaces = await sbGet(`races?season=eq.${season}&order=round.asc`);
   const scoredRaces = allRaces.filter(r => parseInt(r.round, 10) <= parseInt(maxRound, 10));
   if (!scoredRaces.length) return [];
   const ids = scoredRaces.map(r => r.id).join(',');
   const scores = await sbGet(`scores?race_id=in.(${ids})`);
-  const totals = {};
-  PLAYERS.forEach(p => { totals[p] = 0; });
-  scores.forEach(s => {
-    if (totals[s.player_name] != null) totals[s.player_name] += s.total_score;
-  });
-  return Object.entries(totals).sort((a, b) => b[1] - a[1]);
+  return standingsWithRoundPreview(scores, PLAYERS, preview);
 }
 
 async function getNextGrandPrixName(season, afterRound) {
@@ -654,7 +649,7 @@ async function buildRaceResultsClaudeText(notes) {
     lines.push(`${ps.player} — ${formatPts(ps.total)}`);
   });
   lines.push('');
-  const seasonBoard = await fetchSeasonStandings(d.season, roundNum);
+  const seasonBoard = await fetchSeasonStandings(d.season, roundNum, d);
   if (seasonBoard.length) {
     lines.push('Season standings (after this round):');
     seasonBoard.forEach(([name, pts]) => lines.push(`${name} — ${formatPts(pts)}`));

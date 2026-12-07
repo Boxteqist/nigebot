@@ -71,3 +71,35 @@ function publishReady(o) {
   if (o.sprintWeekend && !o.hasSprint) return false;
   return true;
 }
+
+/**
+ * Season totals for the Man Cave results sheet.
+ *
+ * The scores table has a round only after it is published. Pass the round
+ * being reported as preview ({ raceId, playerScores: [{ player, total }] })
+ * and those scores replace any saved rows for that race, so the round is
+ * counted once before publish and once after.
+ * Returns [player, points] pairs, highest first. Named players with no rows
+ * stay at 0.
+ */
+function standingsWithRoundPreview(dbScores, players, preview) {
+  let scores = Array.isArray(dbScores) ? dbScores : [];
+  const roundScores = preview && preview.playerScores;
+  const raceId = preview && preview.raceId != null && preview.raceId !== ''
+    ? String(preview.raceId)
+    : '';
+  if (raceId && roundScores && roundScores.length) {
+    scores = scores
+      .filter(s => String(s.race_id) !== raceId)
+      .concat(roundScores.map(ps => ({
+        player_name: ps.player,
+        total_score: ps.total ?? 0
+      })));
+  }
+  const totals = {};
+  players.forEach(p => { totals[p] = 0; });
+  scores.forEach(s => {
+    if (totals[s.player_name] != null) totals[s.player_name] += Number(s.total_score);
+  });
+  return Object.entries(totals).sort((a, b) => b[1] - a[1]);
+}
