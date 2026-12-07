@@ -20,7 +20,7 @@ NigeBot is a lightweight F1 prediction game for the Park Estate group. Each race
 |------|-------------|
 | `index.html` | Main NigeBot app — predictions, leaderboard, stats, scoring guide |
 | `test.html` | Man Cave — admin tools, test suite, results publishing, **Copy for Claude** |
-| `shared.js` | Shared players, driver codes, points tables, `norm()` / `calcScore()`, lock and publish checks (used by both pages) |
+| `shared.js` | Shared players, driver roster, points tables, `norm()` / `calcScore()`, lock and publish checks (used by both pages) |
 | `sql/one_time_setup.sql` | Full schema and one-time setup. Paste once into the Supabase SQL editor. Safe to re-run on the live database. Does not delete rows. |
 | `sql/rls_publish_writes_enable.sql` | Retired. It refuses to run. Do not use it. |
 | `sql/rls_publish_writes_disable.sql` | Drops the old temporary publish policies if they are still there. The setup script does this too. |
@@ -129,7 +129,7 @@ There is nothing to deploy for an Edge Function. Publishing goes through the `pu
 - The season dropdown already includes 2027. No SQL toggle before or after publishing.
 - The admin password carries over. Set a new one only if it has been shared.
 - The first time someone opens a round in NigeBot, that round’s qualifying time and sprint time are saved. After that, the website cannot move them. If the FIA reschedules a session, correct `qualifying_at`, `sprint_at`, or `race_at` in the SQL editor (that path is allowed). The app cannot do it.
-- If the 2027 grid changes, update `DRIVER_CODES` in `shared.js`.
+- The driver list comes from Jolpica. Once Jolpica has the 2027 grid, it shows up here with no code change. Before that list exists, the previous season is used. Add someone to `DRIVER_OVERRIDES` in `shared.js` only when a substitute is announced and Jolpica does not list them yet.
 - If a player joins or leaves, update `PLAYERS` in `shared.js`.
 - Confirm **Actions → Supabase heartbeat** still has a green run. If GitHub has disabled it, open the workflow and click **Enable workflow**, or use the backup monitor in the heartbeat section below.
 - NigeBot’s “0 points for round 1, 0 sprint points” rule lives in the app. Change it there if 2027 should score him differently.
@@ -155,7 +155,7 @@ Re-run **sync** after FIA calendar changes. Man Cave **Fetch** also resolves Jol
 |-----------|-----------|
 | Frontend | Vanilla HTML/CSS/JavaScript |
 | Database | Supabase (PostgreSQL) |
-| F1 Data | Jolpica API (`api.jolpi.ca/ergast/`) — the race dropdown for **every season, including 2026**, is loaded from this API so it stays aligned with Man Cave’s schedule checks |
+| F1 Data | Jolpica API (`api.jolpi.ca/ergast/`) — the race dropdown and the driver list for **every season, including 2026**, are loaded from this API |
 | Charts | Chart.js |
 | Hosting | GitHub Pages |
 
@@ -250,10 +250,10 @@ The app supports eight players: Ollie, Tom, Tim, Ralph, Herbie, Dave, Jason, and
 
 **Adding NigeBot (backfill):** NigeBot has no predictions for Australia and no sprint predictions for China. The script `sql/add_nigebot_player.sql` inserts his Australia scores (all zeros) and his China predictions (quali, race, fastest lap only). Run the script in the Supabase Dashboard → SQL Editor (paste and run); then re-publish China from Man Cave so his China score (with 0 sprint) is calculated.
 
-## Driver Codes
+## Driver codes
 
-Predictions must be entered as 3-letter codes:
+Predictions are entered as 3-letter codes (`VER`, `NOR`, `PER`). The list on the predictions form is whoever Jolpica has for that weekend: the race entry when it is published, otherwise the season's drivers. A driver who was not in the previous race is marked "new this weekend".
 
-`VER` `NOR` `LEC` `PIA` `HAM` `RUS` `ANT` `ALO` `STR` `GAS` `HUL` `TSU` `LAW` `ALB` `BEA` `HAD` `DOO` `BOR` `COL`
+Before the first race, when Jolpica's season list is empty or only a handful of names, the previous season's drivers are shown. When Jolpica cannot be reached, the last list saved in the browser is used. When there is no saved list, the built-in codes in `shared.js` are used.
 
-> For reserve drivers not in the standard list, use the driver's full surname instead of a code.
+Those built-in codes keep the surnames already stored against 2026 predictions (`ANT`, `VER`, `HAD`, and the rest), so history still scores the same way. Anyone Jolpica adds after that, including a mid-season substitute, is taken from the API. A driver with no 3-letter code is left out of the form. A repeated code keeps the first surname, so scoring still has one person per code.

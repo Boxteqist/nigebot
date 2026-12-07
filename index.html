@@ -73,6 +73,7 @@
   .status-msg.info { background: #1a2a3a; color: #4a9eff; }
   .status-msg.error { background: #2a1a1a; color: #ff6b6b; }
   .status-msg.success { background: #1a2a1a; color: #4caf50; }
+  .driver-roster-note { font-size: 0.8rem; color: #ffd27f; background: #2a1a0a; border: 1px solid #5a3a1a; border-radius: 8px; padding: 8px 12px; margin-bottom: 12px; }
   .hidden { display: none !important; }
   .lock-banner { background: #2a1a1a; border: 1px solid #5a2a2a; border-radius: 8px; padding: 10px 14px; font-size: 0.82rem; color: #ff6b6b; margin-bottom: 16px; }
   .lock-banner strong { color: #ff8888; }
@@ -166,6 +167,7 @@
   <div id="enterTab">
     <div class="card hidden" id="predictionsCard">
       <h2>Predictions</h2>
+      <p id="driverRosterNote" class="driver-roster-note hidden"></p>
       <div class="pred-grid" id="predGrid"></div>
       <div id="saveStatus" class="status-msg hidden"></div>
     </div>
@@ -544,6 +546,7 @@ async function onRaceChange() {
   currentQualiAt = jolpicaQualiAt;
   currentSprintAt = jolpicaSprintAt;
   try {
+    const driversPromise = loadDriverRoster(season, round);
     const isSprintWeekend = !!race.Sprint || (await jolpicaSprintRoundScheduled(season, round));
     if (gen !== raceLoadGeneration) return;
     const seasonNum = parseInt(season, 10);
@@ -589,6 +592,10 @@ async function onRaceChange() {
     setTimeout(() => raceStatus.classList.add('hidden'), 3000);
     document.getElementById('predictionsCard').classList.remove('hidden');
     document.getElementById('noRaceMsg').classList.add('hidden');
+    let roster = null;
+    try { roster = await driversPromise; } catch (e) { roster = null; }
+    if (gen !== raceLoadGeneration) return;
+    if (roster) applyDriverRoster(roster);
     renderPredGrid();
     applyLockState();
     startLockCountdown();
@@ -603,14 +610,42 @@ async function onRaceChange() {
   }
 }
 
-function renderPredGrid() {
-  if (!document.getElementById('driverList')) {
-    const dl = document.createElement('datalist');
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, ch => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  })[ch]);
+}
+
+function renderDriverOptions() {
+  let dl = document.getElementById('driverList');
+  if (!dl) {
+    dl = document.createElement('datalist');
     dl.id = 'driverList';
-    dl.innerHTML = Object.keys(DRIVER_CODES).map(code =>
-      `<option value="${code}">${DRIVER_CODES[code]}</option>`).join('');
     document.body.appendChild(dl);
   }
+  const view = driverRosterView();
+  const fresh = new Set(view.freshCodes);
+  dl.innerHTML = view.drivers.map(d => {
+    const tag = fresh.has(d.code) ? ' (new)' : '';
+    return `<option value="${escapeHtml(d.code)}">${escapeHtml(d.familyName)}${tag}</option>`;
+  }).join('');
+  const note = document.getElementById('driverRosterNote');
+  if (!note) return;
+  if (view.freshCodes.length) {
+    const bits = view.drivers.filter(d => fresh.has(d.code)).map(d => `${d.familyName} (${d.code})`);
+    note.textContent = 'New this weekend: ' + bits.join(', ');
+    note.classList.remove('hidden');
+  } else if (view.notice) {
+    note.textContent = view.notice;
+    note.classList.remove('hidden');
+  } else {
+    note.textContent = '';
+    note.classList.add('hidden');
+  }
+}
+
+function renderPredGrid() {
+  renderDriverOptions();
   const inp = (id, ph, extraAttrs = '') => `<input id="${id}" type="text" placeholder="${ph}" list="driverList" autocomplete="off" maxlength="3" style="text-transform:uppercase" oninput="this.value=this.value.toUpperCase()" onblur="validateDriver(this)" ${extraAttrs} />`;
   document.getElementById('predGrid').innerHTML = PLAYERS.map(p => `
     <div class="player-pred-card">
@@ -639,7 +674,7 @@ function validateDriver(el) {
   if (fieldLocked(el)) return;
   const val = el.value.trim().toUpperCase();
   if (!val) { el.style.borderColor = ''; return; }
-  if (DRIVER_CODES[val]) { el.style.borderColor = '#4caf50'; el.title = DRIVER_CODES[val]; }
+  if (isPickerDriver(val)) { el.style.borderColor = '#4caf50'; el.title = driverSurnameForCode(val) || val; }
   else { el.style.borderColor = '#ff6b6b'; el.title = `"${val}" is not a recognised driver code`; }
 }
 
@@ -686,17 +721,17 @@ async function savePlayerPredictions(player) {
   const invalid = [];
   ['q1','q2','q3','r1','r2','r3'].forEach(f => {
     const val = getVal(`${player}_${f}`);
-    if (val && !DRIVER_CODES[val.toUpperCase()]) invalid.push(val);
+    if (val && !isPickerDriver(val)) invalid.push(val);
   });
   if (currentIsSprintWeekend) {
     ['s1','s2','s3'].forEach(f => {
       const val = getVal(`${player}_${f}`);
-      if (val && !DRIVER_CODES[val.toUpperCase()]) invalid.push(`${val} (sprint)`);
+      if (val && !isPickerDriver(val)) invalid.push(`${val} (sprint)`);
     });
   }
   if (currentRound && currentRound > 1) {
     const fl = getVal(`${player}_fl`);
-    if (fl && !DRIVER_CODES[fl.toUpperCase()]) invalid.push(`${fl} (fastest lap)`);
+    if (fl && !isPickerDriver(fl)) invalid.push(`${fl} (fastest lap)`);
   }
   if (invalid.length) {
     setPlayerSaveStatus(player, `Invalid: ${invalid.join(', ')}`, true);
@@ -868,6 +903,9 @@ async function jolpicaSeasonRoundCount(season) {
 
 async function loadSeason() {
   const season = document.getElementById('seasonSel').value;
+  try {
+    applyDriverRoster(await loadDriverRoster(season, currentRound), { picker: false });
+  } catch (e) { /* season stats still use the codes already loaded */ }
   const allSeasonRaces = await sbGet(`races?season=eq.${season}&order=round.asc`);
   const seasonRoundCount = (await jolpicaSeasonRoundCount(season)) || allSeasonRaces.length;
   if (!allSeasonRaces.length) {
